@@ -3,8 +3,6 @@ import { createHash, randomBytes } from "node:crypto";
 
 const NEAR_BASE = process.env.NEAR_AI_BASE_URL ?? "https://cloud-api.near.ai/v1";
 export const NEAR_MODEL = process.env.NEAR_AI_MODEL ?? "Qwen/Qwen3.8-27B";
-const OPENAI_MODEL = process.env.OPENAI_MODEL ?? "gpt-5.4-mini";
-
 function nearHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const h: Record<string, string> = { Accept: "application/json", ...extra };
   if (process.env.NEAR_AI_API_KEY) h.Authorization = `Bearer ${process.env.NEAR_AI_API_KEY}`;
@@ -17,18 +15,6 @@ export interface Decision {
   confidence: number;
   reason: string;
 }
-
-export const decisionSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["action", "order", "confidence", "reason"],
-  properties: {
-    action: { type: "string", enum: ["buy", "sell", "hold"] },
-    order: { type: "string" },
-    confidence: { type: "number" },
-    reason: { type: "string" },
-  },
-} as const;
 
 export interface SignedDecision {
   decision: Decision;
@@ -113,30 +99,6 @@ export async function nearSigners(): Promise<string[]> {
   const rep = await res.json();
   const list: { signing_address?: string }[] = rep.model_attestations ?? (rep.signing_address ? [rep] : []);
   return [...new Set(list.map((a) => a.signing_address?.toLowerCase()).filter(Boolean) as string[])];
-}
-
-/** Fallback when the confidential model is unavailable. Its decisions are never signed, so they always wait for
- * the owner's approval. */
-export async function askOpenAI(system: string, user: string): Promise<{ decision: Decision; latencyMs: number }> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (process.env.OPENAI_API_KEY) headers.Authorization = `Bearer ${process.env.OPENAI_API_KEY}`;
-  const t0 = Date.now();
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers,
-    signal: AbortSignal.timeout(60_000),
-    body: JSON.stringify({
-      model: OPENAI_MODEL,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-      response_format: { type: "json_schema", json_schema: { name: "decision", strict: true, schema: decisionSchema } },
-    }),
-  });
-  const json = await res.json();
-  if (!res.ok) throw new Error(`OpenAI answered ${res.status}`);
-  return { decision: parseDecision(json.choices[0].message.content), latencyMs: Date.now() - t0 };
 }
 
 function parseDecision(content: string): Decision {

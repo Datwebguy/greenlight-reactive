@@ -264,7 +264,7 @@ async function decideAndTrade(view: AccountView, history: { time: number; price:
   // Only enclave-signed NEAR AI decisions are accepted. If NEAR AI fails, no decision is submitted.
   let decision: Decision;
   let proof: { requestHash: Hex; response: Hex; orderOffset: bigint; signature: Hex };
-  const source: "near-tee" = "near-tee";
+  const source = "near-tee" as const;
   let latencyMs: number;
   let chatId: string | null = null;
   let signer: string | null = null;

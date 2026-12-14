@@ -161,7 +161,7 @@ Judging a trade means waiting for the market, comparing prices, keeping a runnin
 
 Updates are safe to repeat. Each one carries a sequence number and accounts apply only newer values, so a repeated delivery changes nothing, and anyone can call `requestResync()` to receive the current state again.
 
-The AI holds one permission only: to trade inside the rules. Withdrawing, changing rules, restarting after a freeze and approving requests all belong to the owner. Decisions from the backup model carry no enclave signature, so they always wait for the owner's approval.
+The AI holds one permission only: to trade inside the rules. Withdrawing, changing rules, restarting after a freeze and approving requests all belong to the owner. If NEAR AI Cloud is unavailable, Greenlight skips the decision and submits no trade.
 
 The scorer pays only for what it uses. It follows the price feed while a trade is waiting to be judged and unsubscribes as soon as the queue is empty, so a quiet day costs almost nothing.
 
@@ -270,7 +270,7 @@ cd web && npm install && npm run dev
 
 To deploy your own copy, place `DEPLOYER_PRIVATE_KEY` in an environment file outside the repository, fund that wallet with Base Sepolia ETH and Lasna REACT, and run `node --env-file=<file> scripts/deploy.ts`. The script records every address in `deployments/testnet.json`, and the app picks them up automatically.
 
-The agent service needs `AGENT_PRIVATE_KEY`, `NEAR_AI_API_KEY`, `OPENAI_API_KEY` and `CRON_SECRET` in the app's environment. The `/api/agent/tick` endpoint runs one round of decisions and is called every twenty minutes for the live agent, while `/api/agent/decide` answers an owner's **Decide now**, verified by a free wallet signature.
+The agent service needs `AGENT_PRIVATE_KEY`, `NEAR_AI_API_KEY` and `CRON_SECRET` in the app's environment. The `/api/agent/tick` endpoint runs one round of decisions and is called every twenty minutes for the live agent, while `/api/agent/decide` answers an owner's **Decide now**, verified by a free wallet signature.
 
 ## Built with
 

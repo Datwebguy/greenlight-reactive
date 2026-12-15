@@ -13,7 +13,7 @@ export interface DecisionRow {
   chainId: number;
   account: string;
   owner: string;
-  source: "near-tee" | "openai";
+  source: "near-tee";
   action: "buy" | "sell" | "hold";
   orderText: string | null;
   confidence: number | null;
@@ -25,7 +25,7 @@ export interface DecisionRow {
   signer: string | null;
   tx: string | null;
   outcome: string;
-  /** Why the confidential model was not used, when the backup decided. */
+  /** Why NEAR AI Cloud could not provide a decision. */
   nearError?: string;
 }
 

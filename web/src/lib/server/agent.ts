@@ -6,7 +6,7 @@ import { chainById, tradingChains } from "../config";
 import { accountsOf, allAccounts, readAccount, readBook, type AccountView, type BookView } from "./account";
 import { lastDecisionAt, recordDecision } from "./db";
 import { clientFor } from "./logs";
-import { askNear, askOpenAI, nearSignature, sha256Hex, type Decision } from "./models";
+import { askNear, nearSignature, sha256Hex, type Decision } from "./models";
 
 const MIN_INTERVAL_S = Number(process.env.AGENT_MIN_INTERVAL_MINUTES ?? "20") * 60;
 /** Owners whose agents decide on the schedule. Everyone else decides whenever they press Decide now. */
@@ -113,8 +113,8 @@ export interface TickResult {
   account: Address;
   outcome: string;
   action?: Decision["action"];
-  source?: "near-tee" | "openai";
-  /** Why the confidential model was not used, when the backup decided. */
+  source?: "near-tee";
+  /** Why NEAR AI Cloud could not provide a decision. */
   nearError?: string;
   latencyMs?: number;
   tx?: string;
@@ -261,10 +261,10 @@ async function decideAndTrade(view: AccountView, history: { time: number; price:
     remainingCents: view.remainingCents,
   };
 
-  // The confidential model first; its signed answer can run on its own. The fallback always needs the owner.
+  // Only enclave-signed NEAR AI decisions are accepted. If NEAR AI fails, no decision is submitted.
   let decision: Decision;
   let proof: { requestHash: Hex; response: Hex; orderOffset: bigint; signature: Hex };
-  let source: "near-tee" | "openai" = "near-tee";
+  const source = "near-tee" as const;
   let latencyMs: number;
   let chatId: string | null = null;
   let signer: string | null = null;
@@ -292,12 +292,14 @@ async function decideAndTrade(view: AccountView, history: { time: number; price:
     }
   } catch (e) {
     nearError = (e as Error).message.slice(0, 200);
-    console.error("NEAR AI Cloud failed, using the backup model:", nearError);
-    source = "openai";
-    const oa = await askOpenAI(system, user);
-    decision = oa.decision;
-    latencyMs = oa.latencyMs;
-    proof = { requestHash: `0x${"0".repeat(64)}`, response: "0x", orderOffset: 0n, signature: "0x" };
+    console.error("NEAR AI Cloud failed; skipping this decision:", nearError);
+    return {
+      chainId: view.chainId,
+      account: view.address,
+      outcome: "NEAR AI unavailable, no decision submitted",
+      source,
+      nearError,
+    };
   }
 
   const record = (outcome: string, tx: string | null) =>

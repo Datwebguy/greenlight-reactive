@@ -88,7 +88,7 @@ async function saveStored(key: string, e: CacheEntry): Promise<void> {
 }
 
 /**
- * All logs of `events` emitted by `address` since `fromBlock`, read in windows the RPC accepts.
+ * All logs of `events` emitted by `address` since `fromBlock`, read in bounded parallel windows.
  * `args` narrows indexed fields, e.g. `{ owner }`.
  */
 export async function readLogs(opts: {
@@ -116,34 +116,57 @@ export async function readLogs(opts: {
     const headBlock = (await client.getBlockNumber()) - 3n;
     const before = e.logs.length;
     let from = e.scannedTo + 1n;
+    const concurrency = 6;
+
     while (from <= headBlock) {
-      const to = from + span > headBlock ? headBlock : from + span;
-      let found: TimedLog[];
-      try {
-        found = (await client.getLogs({
-          address,
-          events,
-          args: args as never,
-          fromBlock: from,
-          toBlock: to,
-          strict: true,
-        })) as unknown as TimedLog[];
-      } catch (err) {
-        // Keep what has been read; the next request continues from here.
-        console.warn(`Log read on chain ${chainId} paused at block ${from}: ${(err as Error).message.split("\n")[0]}`);
-        break;
+      const windows: { from: bigint; to: bigint }[] = [];
+      for (let i = 0; i < concurrency && from <= headBlock; i++) {
+        const to = from + span > headBlock ? headBlock : from + span;
+        windows.push({ from, to });
+        from = to + 1n;
       }
-      // Some RPCs omit the block time on logs, or report it as zero; read it from the block instead.
-      const hasTime = (l: TimedLog) => Boolean(l.blockTimestamp) && BigInt(l.blockTimestamp as bigint) > 0n;
-      const missing = [...new Set(found.filter((l) => !hasTime(l)).map((l) => l.blockNumber!))];
-      const times = new Map<bigint, bigint>();
-      await Promise.all(missing.map(async (n) => times.set(n, (await client.getBlock({ blockNumber: n })).timestamp)));
-      for (const l of found) {
-        e.logs.push({ ...l, chainId, blockTimestamp: hasTime(l) ? l.blockTimestamp : times.get(l.blockNumber!) });
+
+      const results = await Promise.allSettled(
+        windows.map(({ from: start, to }) =>
+          client.getLogs({
+            address,
+            events,
+            args: args as never,
+            fromBlock: start,
+            toBlock: to,
+            strict: true,
+          }),
+        ),
+      );
+
+      // Advance only through contiguous successful windows. If one fails, the next request resumes there.
+      for (let i = 0; i < results.length; i++) {
+        const result = results[i];
+        const window = windows[i];
+        if (result.status === "rejected") {
+          console.warn(`Log read on chain ${chainId} paused at block ${window.from}: ${String(result.reason).split("\n")[0]}`);
+          from = window.from;
+          break;
+        }
+
+        const found = result.value as unknown as TimedLog[];
+        const hasTime = (l: TimedLog) => Boolean(l.blockTimestamp) && BigInt(l.blockTimestamp as bigint) > 0n;
+        const missing = [...new Set(found.filter((l) => !hasTime(l)).map((l) => l.blockNumber!))];
+        const timeResults = await Promise.allSettled(missing.map((n) => client.getBlock({ blockNumber: n })));
+        const times = new Map<bigint, bigint>();
+        for (let j = 0; j < missing.length; j++) {
+          const timeResult = timeResults[j];
+          if (timeResult.status === "fulfilled") times.set(missing[j], timeResult.value.timestamp);
+        }
+        for (const l of found) {
+          e.logs.push({ ...l, chainId, blockTimestamp: hasTime(l) ? l.blockTimestamp : times.get(l.blockNumber!) });
+        }
+        e.scannedTo = window.to;
       }
-      e.scannedTo = to;
-      from = to + 1n;
+      if (e.scannedTo < windows[windows.length - 1].to && from <= headBlock) break;
+      from = e.scannedTo + 1n;
     }
+
     // Store progress when something new was found, or after a good stretch of empty blocks.
     if (e.logs.length !== before || e.scannedTo - e.savedTo > span * 5n) await saveStored(key, e);
   };

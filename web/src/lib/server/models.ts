@@ -26,6 +26,9 @@ export interface SignedDecision {
 
 /** Ask NEAR AI Cloud's confidential (TEE) model. Returns the exact request and response bytes it will sign. */
 export async function askNear(system: string, user: string, timeoutMs = 150_000): Promise<SignedDecision> {
+  if (!process.env.NEAR_AI_API_KEY?.trim()) {
+    throw new Error("NEAR_AI_API_KEY is not configured");
+  }
   const body = Buffer.from(
     JSON.stringify({
       model: NEAR_MODEL,

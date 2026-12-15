@@ -4,5 +4,9 @@ import { allAccounts } from "@/lib/server/account";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json({ accounts: await allAccounts() });
+  const accounts = await allAccounts();
+  return NextResponse.json(
+    { accounts },
+    { headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" } },
+  );
 }
